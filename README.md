@@ -2,7 +2,7 @@
 
 ### 使用本 API 需遵守本项目 LICENSE 协议，必须开源并保留 Neko歌姬计划 署名及源码链接！
 
-#### 更新时间 2026年11月23日
+#### 更新时间 2026年12月21日
 ## 概述
 
 Neko歌姬计划提供完整的 RESTful API，支持音乐搜索、播放、用户认证、收藏、横屏分享视频生成等功能。所有 API 都基于 HTTP/HTTPS 协议，使用 JSON 格式进行数据交换。
@@ -29,6 +29,7 @@ Neko歌姬计划提供完整的 RESTful API，支持音乐搜索、播放、用�
 - [分享视频渲染 API](#分享视频渲染-api)
 - [外部音乐导入 API](#外部音乐导入-api)
 - [一起听 API](#一起听-api)
+- [法律文档 API](#法律文档-api)
 - [错误码说明](#错误码说明)
 
 ---
@@ -4080,6 +4081,105 @@ Authorization: <token>
 - `room_not_found`
 
 客户端应以稳定错误码为准，不要匹配 `message` 文案。
+
+---
+
+## 法律文档 API
+
+隐私政策与用户协议由服务端统一维护，Web、Android 与 PC 客户端都从本接口获取同一份内容。
+接口一次返回两种文档的全部语言版本，客户端按自身语言与回落链选择译文，不应再内置固定的政策正文。
+
+### 1. 获取隐私政策与用户协议
+
+**端点:** `GET /api/legal/documents`
+
+**请求头:**
+
+- 无需登录。
+- `Accept: application/json`
+
+**响应示例（成功）**
+
+```json
+{
+  "success": true,
+  "data": {
+    "schema": "nekomusic-legal/v1",
+    "revision": "7f3c2d9e8b1a6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d",
+    "privacyPolicy": {
+      "type": "privacy_policy",
+      "publishedAt": "2026-06-20",
+      "updatedAt": "2026-11-08",
+      "effectiveAt": "2026-11-08",
+      "translations": {
+        "zh-CN": {
+          "title": "Neko歌姬计划隐私政策",
+          "summary": "本政策说明 Neko歌姬计划在提供网页、Android 与 PC 客户端服务时如何收集、使用、保存、共享和保护您的个人信息。",
+          "content": "## 引言\n\n...",
+          "contentHash": "0d4a1c..."
+        },
+        "en": {
+          "title": "NekoMusic privacy policy",
+          "summary": "This policy explains how NekoMusic collects, uses, stores, shares and protects your personal information...",
+          "content": "## Introduction\n\n...",
+          "contentHash": "91fe30..."
+        }
+      }
+    },
+    "userAgreement": {
+      "type": "user_agreement",
+      "publishedAt": "2026-09-29",
+      "updatedAt": "2026-09-29",
+      "effectiveAt": "2026-09-29",
+      "translations": {
+        "zh-CN": {
+          "title": "Neko歌姬计划用户协议",
+          "summary": "本协议说明您在使用 Neko歌姬计划网站、Android 客户端与 PC 客户端等服务时的权利与义务。",
+          "content": "## 一、协议主体与适用范围\n\n...",
+          "contentHash": "6c1b2a..."
+        }
+      }
+    }
+  }
+}
+```
+
+**字段说明:**
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `schema` | string | 固定为 `nekomusic-legal/v1` |
+| `revision` | string | 当前全部法律文档内容的版本摘要；任一语言、标题、正文或日期变化后都会改变 |
+| `privacyPolicy` / `userAgreement` | object | 隐私政策 / 用户协议；字段结构相同 |
+| `type` | string | `privacy_policy` 或 `user_agreement` |
+| `publishedAt` | string | 发布日期，`YYYY-MM-DD`；可能为空 |
+| `updatedAt` | string | 更新日期，`YYYY-MM-DD`；可能为空 |
+| `effectiveAt` | string | 生效日期，`YYYY-MM-DD`；可能为空 |
+| `translations` | object | 以语言标签为键的译文表；当前可能包含 `zh-CN`、`zh-TW`、`zh-HK`、`en`、`ja`、`ko` |
+| `translations[locale].title` | string | 该语言的文档标题 |
+| `translations[locale].summary` | string | 该语言的摘要 |
+| `translations[locale].content` | string | Markdown 正文，支持二级/三级标题、段落、加粗、链接、引用、列表与表格 |
+| `translations[locale].contentHash` | string | 该语言正文的内容摘要 |
+
+**客户端选择语言:** 优先使用当前界面语言；若 `translations` 中没有对应语言，按客户端语言回落链选择，并最终回落到 `zh-CN`。`zh-TW` / `zh-HK` 可回落到 `zh-CN`，`ja` / `ko` 可回落到 `en` 再回落到 `zh-CN`。
+
+**响应示例（失败/未登录）**
+
+```json
+{
+  "success": false,
+  "message": "法律文档暂时不可用"
+}
+```
+
+**状态码:**
+
+- `200`：成功返回隐私政策与用户协议。
+- `304`：请求头 `If-None-Match` 与当前 `ETag` 一致，响应体为空。
+- `429`：请求过于频繁。
+- `503`：法律文档暂时不可用。
+
+**缓存:** 响应使用 `Cache-Control: public, max-age=60, must-revalidate` 与 `ETag`；客户端和 CDN 可在 60 秒内复用缓存，并通过 `If-None-Match` 再校验。响应与查询参数无关，不需要 `Vary`。
 
 ---
 
