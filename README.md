@@ -2134,6 +2134,38 @@ Authorization: <token>        # 可选
 
 同一端点支持两种模式，**`query` 与 `items` 二选一**，不可同时提供。
 
+#### 模式 A 的可选 Web 视图
+
+在同一端点的 JSON 请求体中提供 `query` 和 `view`。仅用于单词条查询，不能与 `items` 混用。不提供 `view` 时，原有单曲、批量查询及独立艺人接口的请求和响应格式不变。无需登录，可按上文携带用户令牌。Web 视图中仅 `tracks` 的有效登录命中会记录搜索词。
+
+| view | 参数与结果 |
+|---|---|
+| `suggest` | 下拉单曲建议，不附歌词片段 |
+| `tracks` | 按相关性返回最多 50 条单曲。若 `next` 为 0，可尝试继续按字面和拼写查找，不保证还有记录 |
+| `more` | 原搜索词、`cursor` 和 `skip`（首屏最多 50 个正整数歌曲编号）。按编号升序续查歌名、艺人、专辑及拼写，不继续模糊或歌词排序 |
+| `artists` | 艺人分组，返回名称、空的 artist 和该组作品数 |
+| `albums` | 专辑名与艺人联合分组，返回专辑名、艺人和曲目数 |
+| `artistTracks` | `query` 为所选艺人完整名称，按编号升序返回作品 |
+| `albumTracks` | `query` 为专辑完整名称，并原样传回该组 `artist`，按编号升序返回曲目 |
+
+每页最多 50 条，`cursor` 初次省略，后续原样传回上一页 `next`，为 null 时停止。分组游标是非负偏移量，最大 100000；曲目游标为非负编号。查询词上限 128 个 Unicode 码点，详情名称上限 1024 个码点。曲库变动时应重新查询。结果条数仅指本页，不是全库总数。
+
+**请求示例**
+```json
+{"query":"周","view":"artists"}
+```
+**响应示例（成功）**
+```json
+{"success":true,"results":[{"name":"周甲","artist":"","musicCount":3}],"next":null}
+```
+单曲字段同下文。可选的 `matchKind` 为 exact、title、initials、spelling、id、lyrics、fuzzy、artist、album、alias 或 metadata。客户端应忽略未知值。仅当可提供可核实的歌词命中上下文时，`tracks` 会附加纯文本 `excerpt`，不可将其作为 HTML 渲染。无匹配时 `results` 为空数组。
+
+**响应示例（失败）**
+```json
+{"success":false,"message":"请求参数错误"}
+```
+**状态码:** 200 查询完成（含空结果），400 参数异常，500 查询暂不可用。
+
 #### 模式 A：模糊搜索（歌名 / 歌手，或歌曲 ID）
 
 **请求体:**
