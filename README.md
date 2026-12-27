@@ -2417,7 +2417,7 @@ Authorization: <token>        # 可选
 
 **端点:** `GET /api/music/file/{id}`
 
-**请求头:** 普通播放无需登录；启用人声 / 伴奏codex时必须携带
+**请求头:** 普通播放无需登录；启用人声 / 伴奏分离时必须携带
 `Authorization: Bearer <token>`。建议所有请求携带标准 `User-Agent`。如果曲目已被设置为禁播，
 普通调用者会收到 `403`，不会拿到任何媒体地址；具备更高权限的账号仍可正常取得播放地址。
 
@@ -2452,7 +2452,7 @@ Authorization: Bearer <token>
 - 只允许从原始高音质向低音质转换，禁止低音质升码。
 - 请求的音质高于歌曲实际最高音质时，返回歌曲原始最高音质。
 - 未传 `quality` 时按 `hq` 请求；歌曲不支持 `hq` 时返回 `standard` 或原始音源。
-- `separate=1` 仅对有效 VIP 用户开放。分离结果统一为 320 kbps MP3，`quality` 不改变该模式下的输出格式。
+- `separate=1` 仅对有效 VIP 用户开放。分离结果统一为 44.1 kHz 双声道浮点 WAV，`quality` 不改变该模式下的输出格式。
 - 曲目被设置为禁播时，普通调用者不会收到原始重定向媒体地址；客户端应依据搜索或歌单返回的
   `playable: false` 直接置灰，不要继续请求播放地址。
 
@@ -2480,8 +2480,8 @@ Authorization: Bearer <token>
 - 第二行：伴奏媒体地址。
 
 ```text
-/media/music/1/vocals-v1.mp3
-/media/music/1/accompaniment-v1.mp3
+/media/music/1/vocals-v4.wav
+/media/music/1/accompaniment-v4.wav
 ```
 
 - 两个地址均为站内相对地址；客户端需要按当前 API 域名补全。
@@ -2498,7 +2498,7 @@ Authorization: Bearer <token>
 }
 ```
 
-分离模式的失败响应仍为 JSON。未登录返回 `401`；非 VIP 返回 `403`；分离任务繁忙或服务暂不可用返回 `503`；处理失败返回 `500`。
+分离模式的失败响应仍为 JSON。未登录返回 `401`；非 VIP 返回 `403`；分离服务暂不可用返回 `503`；处理失败返回 `500`。
 
 **状态码:**
 
@@ -2510,7 +2510,7 @@ Authorization: Bearer <token>
 | `403` | 曲目已禁播且当前账号无豁免权限；启用分离但当前账号不是有效 VIP |
 | `404` | 音乐或音频文件不存在 |
 | `500` | 人声 / 伴奏分离处理失败 |
-| `503` | 人声 / 伴奏分离任务繁忙或服务暂不可用 |
+| `503` | 人声 / 伴奏分离服务暂不可用 |
 
 ### 3.1 流式人声 / 伴奏分离
 
@@ -2528,13 +2528,13 @@ Authorization: Bearer <token>
 
 **响应类型:** `text/event-stream;charset=UTF-8`
 
-服务端将任务放入有界队列，并持续推送以下事件：
+服务端会并行处理多个 VIP 分离任务，仅在当前资源不足以启动新任务时短暂排队，并持续推送以下事件：
 
 | 事件 | 说明 |
 |------|------|
-| `queued` | 任务已进入队列，包含 `jobId`、`musicId`、`queuePosition` |
+| `queued` | 任务因资源紧张进入等待队列，包含 `jobId`、`musicId`、`queuePosition` |
 | `start` | 分离工作进程已开始处理该曲目 |
-| `meta` | 包含 `totalChunks`、`sampleRate`、`device`、`fp16`、`chunkSeconds` |
+| `meta` | 包含 `totalChunks`、`sampleRate`、`device`、`chunkSeconds` |
 | `chunk` | 一个分片已完成，包含人声与伴奏的可播放媒体地址 |
 | `done` | 全部分片完成，返回两条完整媒体地址 |
 | `error` | 处理失败，包含可展示的 `message` |
@@ -2543,25 +2543,25 @@ Authorization: Bearer <token>
 
 ```text
 event: chunk
-data: {"index":0,"totalChunks":12,"startSec":0.0,"endSec":30.0,
-       "vocalsUrl":"/media/music/1/vocals-v1-000.mp3",
-       "accompanimentUrl":"/media/music/1/accompaniment-v1-000.mp3"}
+data: {"index":0,"totalChunks":4,"startSec":0.0,"endSec":45.0,
+       "vocalsUrl":"/media/music/1/vocals-v4-000.wav",
+       "accompanimentUrl":"/media/music/1/accompaniment-v4-000.wav"}
 ```
 
 `done` 事件示例：
 
 ```text
 event: done
-data: {"vocalsUrl":"/media/music/1/vocals-v1.mp3",
-       "accompanimentUrl":"/media/music/1/accompaniment-v1.mp3"}
+data: {"vocalsUrl":"/media/music/1/vocals-v4.wav",
+       "accompanimentUrl":"/media/music/1/accompaniment-v4.wav"}
 ```
 
 - 客户端应在收到 `chunk` 后立即缓存或排队播放对应分片，不应等待整首完成。
 - 同一任务的 `index` 从 `0` 连续递增；客户端应按 `index` 排序，不依赖网络到达顺序。
 - 分片地址内容不可变，可由 CDN 长期缓存；SSE 连接本身不使用缓存。
 - 客户端断线后可重新请求同一路径。未完成的任务会复用已有任务并重放已经产生的事件，客户端应按 `jobId` 与分片 `index` 去重；已缓存完整结果时直接返回 `done`。
-- `queuePosition` 为提交时的队列位置提示，会随其他任务完成而变化，客户端不应把它当作精确倒计时。
-- 处理期间可能有多个 VIP 任务排队，服务端不会为每个请求启动独立模型进程。
+- `queuePosition` 为进入等待队列时前方已有任务数，会随其他任务开始而变化，客户端不应把它当作精确倒计时。
+- 多个 VIP 任务默认并行处理；仅在资源紧张时才会收到 `queued`，客户端应继续监听后续 `start` 与完成事件。
 
 **状态码:**
 
@@ -2572,7 +2572,7 @@ data: {"vocalsUrl":"/media/music/1/vocals-v1.mp3",
 | `401` | 未登录 |
 | `403` | 当前账号不是有效 VIP |
 | `404` | 音乐或音频文件不存在 |
-| `503` | 分离队列已满或分离服务暂不可用 |
+| `503` | 分离服务暂不可用 |
 
 ### 4. 获取音乐封面
 
