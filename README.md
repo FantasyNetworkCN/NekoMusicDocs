@@ -2534,7 +2534,7 @@ Authorization: Bearer <token>
 |------|------|
 | `queued` | 任务因资源紧张进入等待队列，包含 `jobId`、`musicId`、`queuePosition` |
 | `start` | 分离工作进程已开始处理该曲目 |
-| `meta` | 包含 `totalChunks`、`sampleRate`、`device`、`chunkSeconds` |
+| `meta` | 包含 `totalChunks`、`sampleRate`、`device`、`chunkSeconds`；`device` 为实际推理设备 `cpu` 或 `cuda` |
 | `chunk` | 一个分片已完成，包含人声与伴奏的可播放媒体地址 |
 | `done` | 全部分片完成，返回两条完整媒体地址 |
 | `error` | 处理失败，包含可展示的 `message` |
