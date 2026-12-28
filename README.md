@@ -3274,7 +3274,7 @@ Authorization: Bearer <token>
 
 未登录或 NekoMusic 令牌无效时返回 `401`。对于支持 GET 的导入接口，浏览器使用 `EventSource` 时可通过 `?token=<token>` 传递令牌。
 
-**Apple Music** 的接口使用 POST，接口 URL 中不能包含查询参数。NekoMusic 登录令牌放在 `Authorization` 请求头中。读取资料库与导入歌单使用 UTF-8 表单，编码后请控制在 16 KiB 以内。公开链接直接调用[导入接口](#11-导入-apple-music-歌单)，私人资料库先[初始化网页授权](#9-初始化-apple-music-网页授权)。
+**Apple Music** 的接口使用 POST，接口 URL 中不能包含查询参数。NekoMusic 登录令牌放在 `Authorization` 请求头中。本地资料库使用 [JSON 清单](#本地资料库匹配导入)，无需 Apple 授权。在线读取和导入使用 UTF-8 表单，编码后请控制在 16 KiB 以内。公开链接直接调用[导入接口](#11-导入-apple-music-歌单)，在线访问私人资料库先[初始化网页授权](#9-初始化-apple-music-网页授权)。
 
 ### 1. 网易云歌单导入
 
@@ -3695,6 +3695,41 @@ musicUserToken=MUSICKIT_USER_TOKEN
 
 **端点:** `POST /loser/apple/pull`
 
+根据请求的 `Content-Type` 选择导入方式。两种方式都要求登录 NekoMusic，成功后返回相同格式的 [SSE 事件](#12-sse-事件)。目标歌单遵循站内歌单的可见性规则。
+
+#### 本地资料库匹配导入
+
+客户端在本机解析资料库文件或粘贴的清单，按来源顺序提交用户选中的曲目。只匹配站内曲库，不需要 Apple 开发者配置、Apple 登录或 Music User Token。请勿上传原始文件或其他个人信息。
+
+**请求示例**
+
+```http
+POST /loser/apple/pull HTTP/1.1
+Authorization: Bearer <token>
+Content-Type: application/json; charset=UTF-8
+
+{
+  "targetPlaylistName": "通勤",
+  "tracks": [
+    { "title": "第一首", "artist": "歌手甲" },
+    { "title": "第二首", "artist": "歌手乙" }
+  ]
+}
+```
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `targetPlaylistName` | 字符串 | 创建歌单，名称去除首尾空白后为 1 至 255 个字符。与 `targetPlaylistId` 二选一。 |
+| `targetPlaylistId` | 正整数 | 追加到本人已有歌单。 |
+| `tracks` | 数组 | 每次提交 1 至 500 首，JSON 正文不超过 1 MiB。每项仅包含 `title` 和 `artist`。 |
+| `title`、`artist` | 字符串 | 必填，分别为歌名和歌手，去除首尾空白后各 1 至 255 个字符，不能包含控制字符。 |
+
+大资料库依次提交多批。首批的 `start.targetPlaylistId` 是后续批次使用的目标 ID。等待当前批次的 `done` 再继续，每批单独统计并发出导入通知。中断时可向同一目标重试未完成批次，已有歌曲自动去重。
+
+响应沿用下方的 SSE 格式，`source` 为 `apple`，`sourceId` 为空字符串。站内命中返回 `existed`，实际加入以 `playlistAdded` 为准。未匹配到的歌曲返回 `failed`，不发起外部补全。参数、条数或正文大小不符合要求时返回 `400`。
+
+#### 在线导入
+
 通过公开分享链接或私人资料库歌单 ID 导入。Apple Music 仅提供曲目元数据，导入时优先匹配站内曲库，未命中的曲目可由已启用的扩展补全。导入结果不包含 Apple Music 音频直链。
 
 **请求头:**
@@ -3763,11 +3798,11 @@ data: {"total":1,"imported":0,"existed":1,"failed":0}
 | `400` | 来源模式、链接、资料库参数或目标歌单参数无效，歌单没有可导入的歌曲，URL 含查询参数，或表单过大。 |
 | `401` | 未登录 NekoMusic 或登录状态已失效。 |
 | `403` | 无权修改指定的目标歌单，或 Apple Music 需要重新授权（`code` 为 `APPLE_AUTH_REQUIRED`）。 |
-| `415` | 请求体未使用 `application/x-www-form-urlencoded`。 |
+| `415` | 请使用本地清单的 `application/json` 或在线导入的 `application/x-www-form-urlencoded`。 |
 | `429` | 服务繁忙，请稍后重试。 |
 | `500` | 创建目标歌单或启动进度流失败。 |
 | `502` | Apple Music 歌单读取失败，请检查链接、访问权限或 Apple 授权后重试。 |
-| `503` | 当前站点尚未启用 Apple Music 导入。 |
+| `503` | 当前站点尚未启用 Apple Music 在线导入。 |
 
 ### 12. SSE 事件
 
