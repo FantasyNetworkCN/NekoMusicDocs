@@ -28,10 +28,6 @@ Neko歌姬计划提供完整的 RESTful API，支持音乐搜索、播放、用�
 - [歌曲评论 API](#歌曲评论-api)
 - [分享视频渲染 API](#分享视频渲染-api)
 - [外部音乐导入 API](#外部音乐导入-api)
-  - [初始化 Apple Music 网页授权](#9-初始化-apple-music-网页授权)
-  - [读取 Apple Music 资料库歌单](#10-读取-apple-music-资料库歌单)
-  - [导入 Apple Music 歌单](#11-导入-apple-music-歌单)
-  - [SSE 事件](#12-sse-事件)
 - [一起听 API](#一起听-api)
 - [法律文档 API](#法律文档-api)
 - [错误码说明](#错误码说明)
@@ -3244,10 +3240,12 @@ async function downloadVideoClip(jobId, filename = 'clip.mp4') {
 
 ## 外部音乐导入 API
 
-按来源提交歌单 ID、分享链接或文件。服务端匹配曲目并加入指定的站内歌单，通过 [SSE 事件](#12-sse-事件)返回进度。
+> **接口下线（2026-12-28）** Apple Music 网页授权、私人资料库查询和歌单导入接口已移除。客户端请移除对应入口及请求，暂无替代接口。其他来源的调用方式不变。
 
-- 支持网易云音乐、QQ 音乐、酷狗音乐、汽水音乐、Apple Music 和落雪音乐（`.lxmc` 文件）。
-- 所有导入请求都必须携带 NekoMusic 用户令牌。
+按来源提交歌单 ID、分享链接或文件。服务端匹配曲目并加入指定的站内歌单，通过 [SSE 事件](#9-sse-事件)返回进度。
+
+- 支持音源：网易云音乐、QQ 音乐、酷狗音乐、汽水音乐，以及落雪音乐导出的 `.lxmc` 歌单文件。
+- 无论使用哪种渠道（`qq` / `netease` / `kugou` / `qishui` / `lxmc`），导入请求都**必须携带用户令牌**。
 - 必须指定导入目标：已有站内歌单 `targetPlaylistId`，或新建歌单 `targetPlaylistName`（二选一）。
 - **导入后目标歌单的曲目顺序与来源歌单保持一致**：命中的曲目按来源顺序追加到目标歌单末尾
   （导入到已有歌单时排在原有曲目之后）；匹配或下载失败的曲目会被跳过，其余曲目相对顺序不变。
@@ -3272,9 +3270,7 @@ Authorization: <token>
 Authorization: Bearer <token>
 ```
 
-未登录或 NekoMusic 令牌无效时返回 `401`。对于支持 GET 的导入接口，浏览器使用 `EventSource` 时可通过 `?token=<token>` 传递令牌。
-
-**Apple Music** 的接口使用 POST，接口 URL 中不能包含查询参数。NekoMusic 登录令牌放在 `Authorization` 请求头中。本地资料库使用 [JSON 清单](#本地资料库匹配导入)，无需 Apple 授权。在线读取和导入使用 UTF-8 表单，编码后请控制在 16 KiB 以内。公开链接直接调用[导入接口](#11-导入-apple-music-歌单)，在线访问私人资料库先[初始化网页授权](#9-初始化-apple-music-网页授权)。
+浏览器 `EventSource` 无法自定义请求头时，用查询参数 `?token=<token>`。未携带或令牌无效返回 `401`。
 
 ### 1. 网易云歌单导入
 
@@ -3558,253 +3554,7 @@ data: {"total":2,"imported":1,"existed":1,"failed":0}
 - 曲目按歌名与歌手先匹配站内曲库，未命中时沿用其它外部歌单导入的补全规则；失败曲目不会中断其余曲目。
 - 导入结束（成功或失败）后会给发起人写入一条 `playlist_import` 站内消息。
 
-### 9. 初始化 Apple Music 网页授权
-
-**端点:** `POST /loser/apple/web-token`
-
-登录 NekoMusic 后，在用户进入私人资料库时调用。响应中的 `developerToken` 仅用于初始化当前站点的 MusicKit JS，`expiresIn` 为剩余有效期（秒）。该令牌不代表用户已同意访问资料库。
-
-**请求头:**
-
-```http
-Authorization: Bearer <token>
-Origin: https://music.nekocore.cn
-```
-
-`Origin` 由浏览器自动发送，应为当前站点的网页来源。
-
-**请求体:** 无。请求示例使用浏览器同源请求，`token` 为本站登录令牌。
-
-```javascript
-const response = await fetch('/loser/apple/web-token', {
-  method: 'POST',
-  headers: { Authorization: `Bearer ${token}` },
-  cache: 'no-store'
-})
-const body = await response.json()
-if (!response.ok) throw new Error(body.message)
-const music = await MusicKit.configure({
-  developerToken: body.data.developerToken,
-  app: { name: 'NekoMusic', build: '1.0' }
-})
-```
-
-**响应示例（成功，200）:**
-
-```json
-{
-  "success": true,
-  "message": "ok",
-  "data": {
-    "developerToken": "<developer-token>",
-    "expiresIn": 900
-  }
-}
-```
-
-**响应示例（失败，403）:**
-
-```json
-{ "success": false, "message": "当前网页地址未获准使用 Apple Music 授权" }
-```
-
-**状态码:**
-
-| 状态码 | 含义 |
-|--------|------|
-| `200` | 返回当前网页可用的开发者令牌。 |
-| `400` | 接口 URL 含查询参数或请求体过大。 |
-| `401` | 未登录 NekoMusic 或登录已过期。 |
-| `403` | 缺少网页来源或当前来源未获准授权。 |
-| `503` | 当前站点尚未启用 Apple Music 导入或网页授权。 |
-
-**浏览器授权流程**
-
-1. 按 [Apple 官方接入指南](https://js-cdn.music.apple.com/musickit/v3/docs/iframe.html?path=%2Fstory%2Fget-started--page) 加载 MusicKit JS v3，脚本就绪后执行上面的初始化。开发者令牌到期前重新获取并配置。
-2. 向用户说明将读取歌单和曲目信息以匹配站内音乐。在「连接 Apple Music」点击事件中直接调用 `await music.authorize()`，由 Apple 窗口处理登录和授权。用户取消时停止本次读取。
-3. 将 SDK 提供的 `music.musicUserToken` 作为下方两个接口的 `musicUserToken` 表单字段。由客户端自动填写，无需用户查找或粘贴凭据。只在确认属于当前本站账号时复用授权。
-4. 用户断开连接时调用 `await music.unauthorize()` 并清空私人歌单列表。收到 `403` 且 `code` 为 `APPLE_AUTH_REQUIRED` 时，清除失效的授权并让用户重新连接。普通的目标歌单权限错误无需重新授权。
-
-### 10. 读取 Apple Music 资料库歌单
-
-**端点:** `POST /loser/apple/library`
-
-列出用户授权访问的私人资料库歌单，供用户选择导入来源。此步骤不会创建或修改站内歌单。已有公开分享链接时，可直接[发起导入](#11-导入-apple-music-歌单)。
-
-**请求头:**
-
-```http
-Authorization: Bearer <token>
-Content-Type: application/x-www-form-urlencoded; charset=UTF-8
-```
-
-**请求体:**
-
-| 字段 | 类型 | 必填 | 说明 |
-|------|------|------|------|
-| `musicUserToken` | 字符串 | 是 | [网页授权](#9-初始化-apple-music-网页授权)成功后由 MusicKit 提供，最长 8192 个字符。 |
-
-**请求示例（表单正文）:**
-
-```text
-musicUserToken=MUSICKIT_USER_TOKEN
-```
-
-**响应示例（成功，200）:**
-
-```json
-{
-  "success": true,
-  "data": {
-    "playlists": [
-      { "id": "p.ABC123", "name": "通勤歌单" },
-      { "id": "p.DEF456", "name": "收藏歌曲" }
-    ]
-  }
-}
-```
-
-`data.playlists` 可能为空。展示 `name`，将用户选中项的 `id` 原样传给导入接口的 `playlistId`。只有列表中包含「收藏歌曲」时，才能将其作为资料库歌单导入。
-
-**响应示例（未登录，401）:**
-
-```json
-{ "success": false, "message": "请先登录 NekoMusic" }
-```
-
-**响应示例（Apple Music 需要重新授权，403）:**
-
-```json
-{ "success": false, "code": "APPLE_AUTH_REQUIRED", "message": "Apple Music 授权已失效，请重新连接" }
-```
-
-**状态码:**
-
-| 状态码 | 含义 |
-|--------|------|
-| `200` | 已返回资料库歌单列表。 |
-| `400` | 缺少 Music User Token、令牌格式错误、请求包含查询参数或表单过大。 |
-| `401` | 未登录 NekoMusic 或登录状态无效。 |
-| `403` | `APPLE_AUTH_REQUIRED`，请重新连接 Apple Music。 |
-| `415` | 请求体未使用 `application/x-www-form-urlencoded`。 |
-| `429` | 服务繁忙，请稍后重试。 |
-| `502` | 无法读取 Apple Music 资料库，请检查 Apple 授权或稍后重试。 |
-| `503` | 当前站点尚未启用 Apple Music 导入。 |
-
-### 11. 导入 Apple Music 歌单
-
-**端点:** `POST /loser/apple/pull`
-
-根据请求的 `Content-Type` 选择导入方式。两种方式都要求登录 NekoMusic，成功后返回相同格式的 [SSE 事件](#12-sse-事件)。目标歌单遵循站内歌单的可见性规则。
-
-#### 本地资料库匹配导入
-
-客户端在本机解析资料库文件或粘贴的清单，按来源顺序提交用户选中的曲目。只匹配站内曲库，不需要 Apple 开发者配置、Apple 登录或 Music User Token。请勿上传原始文件或其他个人信息。
-
-**请求示例**
-
-```http
-POST /loser/apple/pull HTTP/1.1
-Authorization: Bearer <token>
-Content-Type: application/json; charset=UTF-8
-
-{
-  "targetPlaylistName": "通勤",
-  "tracks": [
-    { "title": "第一首", "artist": "歌手甲" },
-    { "title": "第二首", "artist": "歌手乙" }
-  ]
-}
-```
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `targetPlaylistName` | 字符串 | 创建歌单，名称去除首尾空白后为 1 至 255 个字符。与 `targetPlaylistId` 二选一。 |
-| `targetPlaylistId` | 正整数 | 追加到本人已有歌单。 |
-| `tracks` | 数组 | 每次提交 1 至 500 首，JSON 正文不超过 1 MiB。每项仅包含 `title` 和 `artist`。 |
-| `title`、`artist` | 字符串 | 必填，分别为歌名和歌手，去除首尾空白后各 1 至 255 个字符，不能包含控制字符。 |
-
-大资料库依次提交多批。首批的 `start.targetPlaylistId` 是后续批次使用的目标 ID。等待当前批次的 `done` 再继续，每批单独统计并发出导入通知。中断时可向同一目标重试未完成批次，已有歌曲自动去重。
-
-响应沿用下方的 SSE 格式，`source` 为 `apple`，`sourceId` 为空字符串。站内命中返回 `existed`，实际加入以 `playlistAdded` 为准。未匹配到的歌曲返回 `failed`，不发起外部补全。参数、条数或正文大小不符合要求时返回 `400`。
-
-#### 在线导入
-
-通过公开分享链接或私人资料库歌单 ID 导入。Apple Music 仅提供曲目元数据，导入时优先匹配站内曲库，未命中的曲目可由已启用的扩展补全。导入结果不包含 Apple Music 音频直链。
-
-**请求头:**
-
-```http
-Authorization: Bearer <token>
-Content-Type: application/x-www-form-urlencoded; charset=UTF-8
-```
-
-**请求体:**
-
-| 字段 | 类型 | 必填条件 | 说明 |
-|------|------|----------|------|
-| `mode` | 字符串 | 必填 | `catalog` 表示公开分享链接，`library` 表示私人资料库。 |
-| `playlistUrl` | 字符串 | `catalog` | 完整的 HTTPS 歌单链接，最长 2048 个字符。支持 `https://music.apple.com/{地区}/playlist/{名称}/pl.…`，也可省略名称段。地区为两位字母，例如 `cn`。 |
-| `playlistId` | 字符串 | `library` | [资料库歌单列表](#10-读取-apple-music-资料库歌单)中选中的 `id`，例如 `p.ABC123`。 |
-| `musicUserToken` | 字符串 | `library` | 读取该资料库时使用的 Music User Token，发起导入时需再次提交。公开链接无需此字段。 |
-| `targetPlaylistId` | 正整数 | 二选一 | 追加到当前用户拥有的站内歌单。 |
-| `targetPlaylistName` | 字符串 | 二选一 | 新建站内歌单。名称去除首尾空白后须为 1 至 255 个字符，且不含违禁词。 |
-
-**请求示例（公开链接，追加到已有歌单）:**
-
-```text
-mode=catalog&playlistUrl=https%3A%2F%2Fmusic.apple.com%2Fcn%2Fplaylist%2Fexample%2Fpl.abc123&targetPlaylistId=12
-```
-
-**请求示例（私人资料库，新建歌单）:**
-
-```text
-mode=library&playlistId=p.ABC123&musicUserToken=MUSICKIT_USER_TOKEN&targetPlaylistName=My+Playlist
-```
-
-示例中的 `MUSICKIT_USER_TOKEN` 表示客户端从 MusicKit 自动取得的授权值，链接和歌单 ID 仅为示例。浏览器可用 `URLSearchParams` 对原始字段值编码，再用 `fetch` 发送 POST 请求。请勿将 Music User Token 写入 URL、日志或本地存储。
-
-**响应示例（成功，200，`text/event-stream`）:**
-
-```text
-: connected
-
-event: start
-data: {"source":"apple","total":1,"targetPlaylistId":12,"targetPlaylistCreated":false}
-
-event: track
-data: {"index":0,"total":1,"source":"apple","sourceId":"123456789","title":"第一首","artist":"歌手甲","status":"matching","musicId":null,"fileUrl":null,"playlistAdded":false,"message":null}
-
-event: track
-data: {"index":0,"total":1,"source":"apple","sourceId":"123456789","title":"第一首","artist":"歌手甲","status":"existed","musicId":42,"fileUrl":"/api/music/file/42","playlistAdded":true,"message":null}
-
-event: done
-data: {"total":1,"imported":0,"existed":1,"failed":0}
-```
-
-先检查 HTTP 状态码与响应类型。导入开始前的错误返回 JSON。收到事件流后，按 [SSE 事件](#12-sse-事件)处理进度，收到 `done` 或 `error` 时结束。示例中歌曲已在站内曲库，因此计入 `existed`，同时 `playlistAdded: true` 表示本次已将它加入目标歌单。
-
-**响应示例（失败，400）:**
-
-```json
-{ "success": false, "message": "Apple Music 歌单没有可导入的歌曲" }
-```
-
-**状态码:**
-
-| 状态码 | 含义 |
-|--------|------|
-| `200` | 已建立 SSE 流，最终结果以事件为准。 |
-| `400` | 来源模式、链接、资料库参数或目标歌单参数无效，歌单没有可导入的歌曲，URL 含查询参数，或表单过大。 |
-| `401` | 未登录 NekoMusic 或登录状态已失效。 |
-| `403` | 无权修改指定的目标歌单，或 Apple Music 需要重新授权（`code` 为 `APPLE_AUTH_REQUIRED`）。 |
-| `415` | 请使用本地清单的 `application/json` 或在线导入的 `application/x-www-form-urlencoded`。 |
-| `429` | 服务繁忙，请稍后重试。 |
-| `500` | 创建目标歌单或启动进度流失败。 |
-| `502` | Apple Music 歌单读取失败，请检查链接、访问权限或 Apple 授权后重试。 |
-| `503` | 当前站点尚未启用 Apple Music 在线导入。 |
-
-### 12. SSE 事件
+### 9. SSE 事件
 
 响应 `Content-Type: text/event-stream`，连接后先发送注释帧 `: connected`，随后推送：
 
@@ -3816,11 +3566,10 @@ data: {"total":1,"imported":0,"existed":1,"failed":0}
 | `done` | `{total,imported,existed,failed}` |
 | `error` | `{message}` |
 
-- `source` 为 `netease`、`qq`、`kugou`、`qishui`、`lxmc` 或 `apple`。`sourceId` 分别为网易云歌曲 ID、QQ 歌曲 `mid`、酷狗歌曲 `hash`、汽水歌曲 ID、落雪文件内的原始来源 ID 或 Apple Music 目录歌曲 ID。
-- Apple Music 曲目没有目录歌曲 ID 时，`sourceId` 为空字符串。客户端可用 `index` 关联同一次导入中同一首曲目的进度与结果。
+- `source`：`netease`、`qq`、`kugou`、`qishui` 或 `lxmc`；`sourceId`：网易云歌曲 ID、QQ 歌曲 `mid`、酷狗歌曲 `hash`、汽水歌曲 ID，或落雪文件内的原始来源 ID。
 - `targetPlaylistCreated`：目标歌单是否为本次新建。
-- `status`：`downloading`（下载中）、`matching`（匹配中）、`imported`（本次新入库）、`existed`（站内曲库已有该曲目）、`failed`（失败，见 `message`）。
-- `playlistAdded` 表示曲目是否在本次导入中加入目标歌单。请以该曲目的终态事件为准。匹配中、重复、已在目标歌单中或导入失败时都可能为 `false`。
+- `status`：`downloading`（下载中）、`matching`（站外匹配中）、`imported`（本次新入库）、`existed`（站内曲库已有该曲目，本次不重新下载，但同样会加入目标歌单）、`failed`（失败，见 `message`）。
+- `playlistAdded`：该曲目这次是否真的加进了目标歌单。`false` 表示它已经在目标歌单里（被跳过），失败曲目同为 `false`；判断「我的歌单里是不是本来就有这首」只看这个字段，不要看 `status`。
 - `progress` 为下载阶段进度，`percent` 为 `-1` 表示上游未返回 `Content-Length`。
 - 曲目入库后用返回的 `musicId`，通过 `GET /api/music/file/{musicId}` 播放或下载。
 
@@ -3843,7 +3592,7 @@ event: done
 data: {"total":75,"imported":70,"existed":3,"failed":2}
 ```
 
-**前端集成示例（仅适用于支持 GET 的四个来源）**
+**前端集成示例**：
 
 ```javascript
 const token = localStorage.getItem('userToken');
@@ -3871,7 +3620,7 @@ importPlaylist(neteaseUrl);
 // importPlaylist(kugouUrl);
 ```
 
-**说明**：上述导入接口必须携带用户令牌，且必须指定 `targetPlaylistId` 或 `targetPlaylistName`；站外匹配与下载全部在服务端完成。`source` 为 `kugou`、`qishui`、`lxmc` 或 `apple` 时曲目只有元数据，后端会先做站内匹配、再按歌名与歌手补全。
+**说明**：上述导入接口必须携带用户令牌，且必须指定 `targetPlaylistId` 或 `targetPlaylistName`；站外匹配与下载全部在服务端完成。`source` 为 `kugou`、`qishui` 或 `lxmc` 时曲目只有元数据，后端会先做站内匹配、再按歌名与歌手补全。
 
 ---
 
@@ -5048,11 +4797,10 @@ async function getFavoritePlaylistMusic(playlistId) {
    - 新增 API：`GET /api/user/favorite-playlists/{id}` - 获取收藏歌单内音乐（需要登录）
 
 12. **外部歌单导入:**
-   - 支持网易云、QQ、酷狗、汽水音乐、Apple Music 和落雪音乐 `.lxmc` 文件导入，进度统一通过 SSE 返回。
-   - Apple Music 公开链接可直接调用 [`POST /loser/apple/pull`](#11-导入-apple-music-歌单)。私人歌单先[连接 Apple Music](#9-初始化-apple-music-网页授权)，再通过 [`POST /loser/apple/library`](#10-读取-apple-music-资料库歌单) 读取列表。
+   - 支持网易云、QQ、酷狗、汽水音乐四家音源的链接导入，以及落雪音乐 `.lxmc` 文件导入，进度统一通过 SSE 返回。
    - 落雪文件先通过 `POST /loser/lxmc/inspect` 解析文件内歌单，再通过 `POST /loser/lxmc/pull` 导入选中歌单。
-   - 导入需要登录，使用 `Authorization` 请求头，并指定 `targetPlaylistId` 或 `targetPlaylistName`。
-   - 酷狗、汽水和 Apple Music 仅提供元数据（歌名 / 歌手），入库前会先站内匹配；未命中曲目由已启用的下载扩展处理，否则以 `status: failed` 回报。
+   - 全部需要登录（`Authorization` / `?token=`），且必须指定 `targetPlaylistId` 或 `targetPlaylistName`。
+   - 酷狗 / 汽水仅提供元数据（歌名 / 歌手），入库前会先站内匹配；未命中曲目由已启用的下载扩展处理，否则以 `status: failed` 回报。
    - 另提供 `GET /loser/kugou/getSongListDetail?listid=` 与 `GET|POST /loser/qishui/getSongListDetail?playlist_id=` 代理歌单详情（无需登录，仅元数据）。
    - 汽水歌单支持纯 ID、分享链接与短链；公开歌单免登录，已登录时自动带 `sessionid` 读取私密歌单。
 
