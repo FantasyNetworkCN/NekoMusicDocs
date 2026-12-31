@@ -2534,7 +2534,7 @@ Authorization: Bearer <token>
 |------|------|
 | `queued` | 任务因资源紧张进入等待队列，包含 `jobId`、`musicId`、`queuePosition` |
 | `start` | 分离工作进程已开始处理该曲目 |
-| `meta` | 包含 `totalChunks`、`sampleRate`、`device`、`chunkSeconds`；`device` 为实际推理设备 `cpu` 或 `cuda` |
+| `meta` | 包含 `totalChunks`、`sampleRate`、`device`、`chunkSeconds`；`device` 为 `cpu`、`cuda` 或表示复用已有分片的 `cache` |
 | `chunk` | 一个分片已完成，包含人声与伴奏的可播放媒体地址 |
 | `done` | 全部分片完成，返回两条完整媒体地址 |
 | `error` | 处理失败，包含可展示的 `message` |
@@ -2559,7 +2559,9 @@ data: {"vocalsUrl":"/media/music/1/vocals-v4.wav",
 - 客户端应在收到 `chunk` 后立即缓存或排队播放对应分片，不应等待整首完成。
 - 同一任务的 `index` 从 `0` 连续递增；客户端应按 `index` 排序，不依赖网络到达顺序。
 - 分片地址内容不可变，可由 CDN 长期缓存；SSE 连接本身不使用缓存。
-- 客户端断线后可重新请求同一路径。未完成的任务会复用已有任务并重放已经产生的事件，客户端应按 `jobId` 与分片 `index` 去重；已缓存完整结果时直接返回 `done`。
+- 已有完整分片时，服务端直接发送 `meta`，按序重放所有 `chunk`，最后发送 `done`。末片可能短于 `chunkSeconds`，以 `endSec` 为准。
+- 客户端断线后可重新请求同一路径。未完成的任务会重放已产生的事件。同一曲目可跳过已缓存且双轨齐全的分片，收齐后无需再下载 `done` 中的整轨。
+- 若只有整轨可用，服务端可直接发送 `done`，客户端可使用其中的两条媒体地址。
 - `queuePosition` 为进入等待队列时前方已有任务数，会随其他任务开始而变化，客户端不应把它当作精确倒计时。
 - 多个 VIP 任务默认并行处理；仅在资源紧张时才会收到 `queued`，客户端应继续监听后续 `start` 与完成事件。
 
