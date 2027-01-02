@@ -17,6 +17,7 @@ Neko歌姬计划提供完整的 RESTful API，支持音乐搜索、播放、用�
 - [响应文案语言](#响应文案语言)
 - [服务端开源合规](#服务端开源合规)
 - [用户相关 API](#用户相关-api)
+  - [16. 用户上传音乐](#16-用户上传音乐)
 - [NekoAuth 统一登录（服务端）](#24-nekoauth-统一登录服务端)
 - [提交歌词报错](#25-提交歌词报错)
 - [歌单相关 API](#歌单相关-api)
@@ -484,8 +485,10 @@ Content-Type: multipart/form-data
 **请求参数:**
 - `title`: 歌曲标题（必填）
 - `artist`: 歌手名称（必填）
-- `language`: 语言（必填）
-  - 可选值：中文、粤语、上海语、闽南语、英文、日语、韩语、法语、德语、俄语、西班牙语、葡萄牙语、意大利语、纯音乐。请提交其中一个原值，其他值返回 HTTP 400。
+- `language` 为必填的小写歌曲语种代码。
+  - **破坏性变更**　上传时请将原来的语种名称替换为下列代码。例如，页面显示“粤语”时发送 `yue`，显示“闽南语”时发送 `nan`。直接提交名称、大小写不符或带空格均返回 HTTP 400。歌曲查询响应中的 `language` 仍为中文名称。
+  - 中文 `zh`、粤语 `yue`、上海语 `wuu`、闽南语 `nan`、英文 `en`、日语 `ja`、韩语 `ko`。
+  - 法语 `fr`、德语 `de`、俄语 `ru`、西班牙语 `es`、葡萄牙语 `pt`、意大利语 `it`、纯音乐 `zxx`。
 - `album`: 专辑名称（可选）
 - `tags`: 标签（可选）
 - `duration`: 音乐时长，单位秒（必填）
@@ -555,6 +558,8 @@ Content-Type: multipart/form-data
 }
 ```
 
+**状态码:** 200 上传成功并等待审核，400 参数或文件无效，401 未登录，409 重复提交或歌曲已存在，500 保存失败，507 暂无足够存储空间。
+
 **说明:**
 - 上传的音乐会进入待审核状态（`status: "pending"`）
 - 管理员审核通过后，音乐会正式添加到音乐库；审核结束（通过或未通过）会给上传者写一条站内消息（`type` 为 `upload_approved` / `upload_rejected`，见「站内消息」），同时发送邮件通知
@@ -598,7 +603,7 @@ async function uploadMusic(formData) {
 const formData = new FormData();
 formData.append('title', '歌曲标题');
 formData.append('artist', '歌手名称');
-formData.append('language', '中文');
+formData.append('language', 'yue');
 formData.append('album', '专辑名称');
 formData.append('tags', '流行,华语');
 formData.append('duration', 235); // 音乐时长（秒）
