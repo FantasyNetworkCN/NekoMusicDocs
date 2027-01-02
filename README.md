@@ -485,7 +485,7 @@ Content-Type: multipart/form-data
 - `title`: 歌曲标题（必填）
 - `artist`: 歌手名称（必填）
 - `language`: 语言（必填）
-  - 可选值：中文、粤语、上海语、英文、日语、韩语、法语、德语、俄语、纯音乐
+  - 可选值：中文、粤语、上海语、闽南语、英文、日语、韩语、法语、德语、俄语、纯音乐。请提交其中一个原值，其他值返回 HTTP 400。
 - `album`: 专辑名称（可选）
 - `tags`: 标签（可选）
 - `duration`: 音乐时长，单位秒（必填）
@@ -2356,7 +2356,7 @@ Authorization: <token>        # 可选
     "artist": "艺术家",
     "album": "专辑",
     "duration": 180,
-    "language": "华语",
+    "language": "中文",
     "tags": "流行",
     "uploadUserId": 0,
     "createdAt": "2024-01-01 12:00:00.0",
