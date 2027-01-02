@@ -519,6 +519,9 @@ Content-Type: multipart/form-data
       "translation": "First line",
       "romanization": null,
       "background": false,
+      "agent": "v1",
+      "agentType": "person",
+      "duet": false,
       "words": [
         { "startMs": 10000, "endMs": 10800, "text": "第一" },
         { "startMs": 10800, "endMs": 11600, "text": "句" },
@@ -2382,6 +2385,9 @@ Authorization: <token>        # 可选
           "translation": null,
           "romanization": null,
           "background": false,
+          "agent": "v2",
+          "agentType": "person",
+          "duet": true,
           "words": [
             { "startMs": 0, "endMs": 1000, "text": "歌词" },
             { "startMs": 1000, "endMs": 2000, "text": "内容" }
@@ -2407,7 +2413,9 @@ Authorization: <token>        # 可选
 - `lyricsRich.lines[]`：按时间排序的歌词行，时间单位均为毫秒。
 - `startMs` / `endMs`：行起始和结束时间。
 - `text` / `translation` / `romanization`：原文、翻译、罗马音。`language` 为“日语”时，服务端会离线生成纯拉丁罗马音，并按词以空格分隔；客户端可直接展示，无需自行转换。
-- `background`：是否为背景和声行。
+- `background` 表示背景和声。和声跟随所属主行的方向显示。
+- `agent` 是当前歌曲内的演唱者标识，`agentType` 表示类型，如 `person`、`group` 或 `other`。两者可为空，不能用标识编号推断左右。
+- `duet` 为布尔值，默认 `false`。对唱视图将 `true` 行靠右显示，其他行靠左。翻译、发音和逐字高亮与主行同侧。合唱靠左，不改变下一次独唱的换边顺序。
 - `words[]`：逐字/逐词片段，字段同为 `startMs`、`endMs`、`text`。
 - 正文去除首尾空白后仅为 `//` 或 `null`（不区分大小写）的占位行不会出现在 `lyrics` 或 `lyricsRich.lines` 中。
 
