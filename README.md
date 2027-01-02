@@ -2530,7 +2530,7 @@ Authorization: Bearer <token>
 
 **响应类型:** `text/event-stream;charset=UTF-8`
 
-语言为「纯音乐」时不建立事件流，返回 HTTP `422` 和 JSON `{"success":false,"message":"纯音乐不支持人声分离"}`。客户端应跳过本地分轨缓存并播放原曲。
+语言为「纯音乐」时不建立事件流，返回 HTTP `422` 和 JSON `{"success":false,"message":"纯音乐不支持人声分离"}`。客户端应跳过本地分轨缓存并播放原曲。若连接建立后曲目改为纯音乐，服务端发送带有 `code: "instrumental"` 的 `error` 事件。客户端应停止使用分轨并继续播放原曲。
 
 服务端会并行处理多个 VIP 分离任务，仅在当前资源不足以启动新任务时短暂排队，并持续推送以下事件：
 
